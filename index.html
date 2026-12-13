@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Used car price predictor</title>
+<meta name="claude:search" content="An interactive used car price predictor built from a linear regression model trained on 19,820 Cars24 listings. Pick a make and model, enter age, kilometres and specs, and see the estimated price in rupees lakh with a chart of what pushed it up or down. Below, a plain-language walkthrough of the machine learning steps, accuracy on unseen cars, limits, and how the same method could estimate the sales effect of dealer schemes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--sea:#0a2540;--sky:#8fd3ff;--pink:#ff5c8a;--bg:light-dark(#ffffff,#0d1b2c);--ink:light-dark(#0a2540,#e8f1fa);--mute:light-dark(#4a5d72,#9fb3c8);--line:light-dark(#d9e2ec,#22374f);--card:light-dark(#f3f7fb,#12263c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0 0 .4em}h2{font-size:clamp(28px,4vw,40px);font-weight:300}h3{font-size:19px;font-weight:700;line-height:1.2}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}section{padding:56px 0}p{max-width:70ch}
+.mute{color:var(--mute)}.small{font-size:14px}
+details summary{cursor:pointer;font-weight:600;color:var(--ink)}code{overflow-wrap:anywhere}.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#hero{background:var(--sea);color:#fff;padding:40px 0 48px}
+#hero h1{font-size:clamp(34px,5.5vw,52px);font-weight:300}
+#hero .lead{color:#cfe6f7;margin:0 0 24px}
+.grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
+label{display:grid;gap:4px;font-size:14px;color:#cfe6f7}
+.full{grid-column:1/-1}
+select,input{font:inherit;font-size:16px;min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid #2c4a6b;background:#0f3152;color:#fff;width:100%}
+select:focus,input:focus,button:focus-visible{outline:3px solid var(--sky);outline-offset:1px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.presets button{font:inherit;font-size:14px;min-height:44px;padding:8px 14px;border-radius:22px;border:1px solid var(--sky);background:transparent;color:var(--sky);cursor:pointer}
+.presets button:hover{background:#12406a}
+.res{background:#fff;color:var(--sea);border-radius:14px;padding:24px}
+.price{font-size:clamp(48px,8vw,76px);font-weight:300;line-height:1}
+.price small{font-size:22px}
+.band{font-size:16px;margin:8px 0 4px}
+.flag{background:#ffe3ea;color:#8a1538;border-radius:8px;padding:8px 12px;font-size:14px;margin-top:10px}
+.bars{margin-top:18px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) 4.5em;align-items:center;gap:8px;font-size:14px;padding:3px 0}
+.track{position:relative;height:16px}
+.track::before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;border-left:1px solid #9fb3c8}
+.fill{position:absolute;top:0;height:16px;border-radius:3px}
+.up{background:#1f8fd6}.down{background:var(--pink)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+<header id="hero">
+<div class="wrap">
+<h1>What's this used car worth?</h1>
+<p class="lead">A linear regression model that learned from 19,820 used cars sold on Cars24. Enter a car and it estimates the price, then shows what drove the number.</p>
+<div class="grid">
+<div>
+<div class="presets" id="presets"></div>
+<form id="f">
+<label>Brand<select id="make"></select></label>
+<label>Model<select id="model"></select></label>
+<label>Age (years)<input id="age" type="number" min="1" max="30" step="1"></label>
+<label>Kilometres driven<input id="km" type="number" min="0" step="1000"></label>
+<label>Fuel<select id="fuel"><option>Petrol</option><option>Diesel</option><option>CNG</option><option>LPG</option><option>Electric</option></select></label>
+<label>Transmission<select id="trans"><option>Manual</option><option>Automatic</option></select></label>
+<label>Seller<select id="seller"><option value="Individual">Individual owner</option><option value="Dealer">Dealer</option><option value="Trustmark">Trustmark dealer</option></select></label>
+<label>Seats<select id="seats"><option value="<5">4 or fewer</option><option value="5">5</option><option value=">5">6 or more</option></select></label>
+<label>Engine (cc)<input id="engine" type="number" min="0" step="1"></label>
+<label>Max power (bhp)<input id="power" type="number" min="0" step="0.1"></label>
+<label class="full">Mileage (km per litre)<input id="mileage" type="number" min="0" step="0.1"></label>
+</form>
+<p class="small" style="color:#cfe6f7;margin-top:12px">Picking a model fills in its typical engine, power, mileage, fuel, gearbox and seats. You can change any of them.</p>
+</div>
+<div class="res" aria-live="polite">
+<div class="small mute">Estimated selling price</div>
+<div class="price" id="price">…</div>
+<div class="band" id="band">Loading the model…</div>
+<div id="flags"></div>
+<h3 style="margin-top:20px">Why this price</h3>
+<div class="small mute" id="why">Compared with the average car in the data (₹6.57 lakh). Blue pushes the price up, pink pulls it down.</div>
+<div class="bars" id="bars"></div>
+</div>
+</div>
+</div>
+</header>
+
+<style>
+#how{border-bottom:1px solid var(--line)}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:24px}
+@media(max-width:900px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.steps{grid-template-columns:minmax(0,1fr)}}
+.step{background:var(--card);border-radius:12px;padding:20px}
+.step .n{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--sea);color:var(--sky);font-weight:700;margin-bottom:10px}
+:root[data-theme=dark] .step .n{background:var(--sky);color:var(--sea)}
+.step .an{border-left:3px solid var(--pink);padding-left:10px;margin:10px 0;font-style:italic}
+.step details{margin-top:10px;font-size:15px}
+.f{display:block;background:light-dark(#e3edf6,#0a1a2b);border-radius:6px;padding:8px 10px;margin:8px 0;font-family:ui-monospace,Menlo,monospace;font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}td.r{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+<section id="how">
+<div class="wrap">
+<h2>How the machine learned, in six steps</h2>
+<p class="mute">Each step in one sentence, with an everyday comparison. Open "For the curious" to see the formula used at that step.</p>
+<div class="steps">
+
+<div class="step"><span class="n">1</span><h3>Collect examples</h3>
+<p>We start with 19,820 cars that were actually sold, each with its price and 16 facts such as age, kilometres, engine, fuel and brand.</p>
+<p class="an">Like a dealer who has seen twenty thousand cars change hands.</p>
+<details><summary>For the curious</summary><p>The price we want to predict is the <b>target</b> (y). The 16 facts are the <b>features</b> (x₁ … x₁₆). Prices are in ₹ lakh.</p></details></div>
+
+<div class="step"><span class="n">2</span><h3>Turn words into numbers</h3>
+<p>A model can only do maths, so each car model name is replaced by the average price of that model in the training data.</p>
+<p class="an">"Swift VDI" becomes ₹4.53 lakh: what a typical Swift VDI sold for.</p>
+<details><summary>For the curious</summary><p>This is <b>target mean encoding</b>. It turns 3,233 model names into one column instead of 3,233.</p><span class="f">encoded(model) = mean(price of training cars of that model)</span><p>A model never seen in training gets the overall average, ₹6.57 lakh.</p></details></div>
+
+<div class="step"><span class="n">3</span><h3>Put everything on one scale</h3>
+<p>Kilometres run into lakhs while age is a two-digit number, so every column is squeezed into the range 0 to 1.</p>
+<p class="an">You can't say height matters more than weight just because 170 cm is a bigger number than 70 kg.</p>
+<details><summary>For the curious</summary><p><b>Min-max scaling</b>:</p><span class="f">x′ = (x − min) ÷ (max − min)</span><p id="scaleEx">Example for the car above.</p></details></div>
+
+<div class="step"><span class="n">4</span><h3>Hide an exam</h3>
+<p>We keep 30% of the cars aside and never show them to the model while it learns, so we can test it honestly later.</p>
+<p class="an">Practice questions vs. the final exam. If exam questions leak into practice, the score means nothing.</p>
+<details><summary>For the curious</summary><p>Training set: 13,874 cars. Test set: 5,946 cars (<code>random_state = 1</code>). The model averages from step 2 and the min/max from step 3 are learned from the training set only, then reused on the test set.</p></details></div>
+
+<div class="step"><span class="n">5</span><h3>Learn a weight for each fact</h3>
+<p>The model finds how much each fact adds to or takes away from the price, choosing the weights that make its guesses closest to the real prices.</p>
+<p class="an">Like a seasoned dealer's mental rule: "each extra year knocks off this much."</p>
+<details><summary>For the curious</summary><p><b>Linear regression</b>:</p><span class="f">price = b₀ + b₁·x₁ + b₂·x₂ + … + b₁₆·x₁₆</span><p>It picks the b values that make the total squared error Σ(actual − predicted)² as small as possible. Learned weights (on the 0–1 scale):</p><div class="scroll"><table id="wt"></table></div></details></div>
+
+<div class="step"><span class="n">6</span><h3>Take the exam</h3>
+<p>On the 5,946 hidden cars, the model explains 80% of the price differences and is off by about ₹1.2 lakh on a typical car.</p>
+<p class="an">The exam score is what counts, not the practice score.</p>
+<details><summary>For the curious</summary><span class="f">R² = 1 − Σ(actual − predicted)² ÷ Σ(actual − average)²</span><span class="f">MAE = average of |actual − predicted|</span><p>Train R² 0.95, test R² 0.80. MAE on the 0–1 scale was 0.057; converted back:</p><span class="f">MAE in lakh = 0.0568 × (20.90 − 0.30) ≈ ₹1.17 lakh</span></details></div>
+
+</div>
+</div>
+</section>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:24px 0}
+@media(max-width:760px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi b{display:block;font-size:clamp(32px,5vw,46px);font-weight:300;line-height:1.05}
+.kpi b.acc{color:var(--pink)}
+#sc{width:100%;height:360px;display:block}
+</style>
+<section id="acc">
+<div class="wrap">
+<h2>On cars it had never seen, it lands within ₹1.2 lakh on a typical car</h2>
+<div class="kpis">
+<div class="kpi"><b class="acc">0.80</b><span class="mute">R² on the 5,946 test cars (0.95 on training cars)</span></div>
+<div class="kpi"><b>₹1.17L</b><span class="mute">average error (MAE)</span></div>
+<div class="kpi"><b>₹2.18L</b><span class="mute">RMSE: big misses count more</span></div>
+<div class="kpi"><b>13,874</b><span class="mute">cars it learned from</span></div>
+</div>
+<h3>Actual vs predicted price, 600 test cars</h3>
+<p class="small mute">Dots on the line are perfect guesses. Dots above the line were under-priced by the model; dots below, over-priced.</p>
+<svg id="sc" role="img" aria-label="Scatter of actual vs predicted price for test cars"></svg>
+</div>
+</section>
+
+<style>
+#lim{background:var(--card)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 40px;margin-top:20px}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.two div{border-top:2px solid var(--sea);padding-top:10px}
+:root[data-theme=dark] .two div{border-color:var(--sky)}
+</style>
+<section id="lim">
+<div class="wrap">
+<h2>What this model can't do</h2>
+<div class="two">
+<div><h3>The car model does most of the work</h3><p>Its weight (0.87) dwarfs every other fact. In effect the model says "price it like other cars of this model, then adjust for age and kilometres."</p></div>
+<div><h3>It does better on cars it has seen</h3><p>R² drops from 0.95 in practice to 0.80 in the exam. That gap is mild overfitting, mostly from model averages that partly memorise the training cars.</p></div>
+<div><h3>New models get a rough guess</h3><p>468 of the 5,946 test cars (8%) were models it had never seen. They get the overall average price as a starting point, so their estimates are weaker.</p></div>
+<div><h3>Straight lines only</h3><p>Each fact adds a fixed amount, so it can't learn that luxury cars lose value faster than hatchbacks. Prices in the data stop at ₹20.9 lakh, so expensive cars are capped, and extreme inputs can give odd answers.</p></div>
+</div>
+</div>
+</section>
+
+<style>
+#next{background:var(--sea);color:#fff}
+#next .mute{color:#cfe6f7}
+.map{display:grid;grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr);gap:8px 10px;align-items:center;margin:22px 0;max-width:820px}
+.map span{background:#0f3152;border-radius:8px;padding:10px 12px}
+.map i{color:var(--pink);font-style:normal;text-align:center;font-size:22px}
+.map .h{background:none;padding:0 2px;font-weight:700;color:var(--sky)}
+#next .f{background:#0f3152;color:#fff}
+ol li{margin-bottom:6px}
+</style>
+<section id="next">
+<div class="wrap">
+<h2>The same method, our question: do dealer schemes grow sales?</h2>
+<p class="mute">Swap the car facts for dealer facts and the car price for dealer sales. The six steps stay the same.</p>
+<div class="map">
+<span class="h">Car model</span><i></i><span class="h">Dealer scheme model</span>
+<span>Car model, brand</span><i>→</i><span>Dealer tier, region, city tier</span>
+<span>Age, kilometres</span><i>→</i><span>Past 3–6 month average sales</span>
+<span>Fuel, transmission</span><i>→</i><span>Scheme type: cash, slab, gift, trip</span>
+<span>Engine, power</span><i>→</i><span>Scheme value (% or ₹), season</span>
+<span>Selling price</span><i>→</i><span>Sales above the dealer's normal level</span>
+</div>
+<span class="f">Sales = b₀ + b₁·(scheme value %) + b₂·(past sales) + b₃·(dealer tier) + b₄·(season) + …</span>
+<p>The number that matters is b₁: how much extra sales each 1% of scheme brings. From it:</p>
+<span class="f">Scheme ROI = (incremental sales × margin % − scheme cost) ÷ scheme cost</span>
+<div class="two" style="margin-top:28px">
+<div style="border-color:var(--sky)"><h3>Watch for</h3><p class="mute">Schemes often go to dealers who were already growing, or land in strong quarter-end months, so the model can credit the scheme for sales that would have happened anyway. Dealers may also buy early to hit a slab, so the month after drops. We need dealers and periods both with and without schemes.</p></div>
+<div style="border-color:var(--sky)"><h3>Proposed pilot</h3><ol class="mute"><li>Pull 24 months of dealer-by-month sales and scheme history.</li><li>Train on the first 18 months, test on the last 6.</li><li>Report incremental sales and ROI by scheme type.</li></ol></div>
+</div>
+<p class="small mute" style="margin-top:28px">This page uses only the public Cars24 dataset. No Geberit data is used.</p>
+</div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const nm={km_driven:'Km driven',mileage:'Mileage',engine:'Engine',max_power:'Power',age:'Age',make:'Brand',model:'Car model',Individual:'Seller: individual','Trustmark Dealer':'Seller: Trustmark',Diesel:'Fuel: diesel',Electric:'Fuel: electric',LPG:'Fuel: LPG',Petrol:'Fuel: petrol',Manual:'Manual gearbox','5':'5 seats','>5':'6+ seats'};
+const grp={make:'Brand',model:'Car model',age:'Age',km_driven:'Kilometres',engine:'Engine',max_power:'Power',mileage:'Mileage',Diesel:'Fuel',Electric:'Fuel',LPG:'Fuel',Petrol:'Fuel',Manual:'Gearbox',Individual:'Seller','Trustmark Dealer':'Seller','5':'Seats','>5':'Seats'};
+const presets=[
+{t:'Notebook example: Grand i10',make:'HYUNDAI',model:'GRAND I10 ASTA',age:5,km:45000,fuel:'Petrol',trans:'Manual',seller:'Individual',seats:'5',engine:1197,power:82,mileage:18.9},
+{t:'Old Alto 800',make:'MARUTI',model:'ALTO 800 LXI',age:10,km:90000},
+{t:'Creta diesel',make:'HYUNDAI',model:'CRETA 1.4 CRDI S',age:4,km:40000},
+{t:'Fortuner automatic',make:'TOYOTA',model:'FORTUNER 2016-2021 2.8 2WD AT',age:6,km:70000}];
+let D,cur;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const lakh=v=>'₹'+v.toFixed(2)+' lakh';
+
+function fillModels(sel){
+  const mk=$('make').value;
+  const list=Object.keys(D.models).filter(k=>D.models[k][0]===mk).sort();
+  $('model').innerHTML=list.map(k=>`<option value="${esc(k)}">${esc(k)}</option>`).join('')+'<option value="__other">Other / not listed</option>';
+  if(sel&&list.includes(sel))$('model').value=sel;
+}
+function autofill(){
+  const m=D.models[$('model').value];if(!m)return;
+  $('engine').value=m[3];$('power').value=m[4];$('mileage').value=m[5];$('trans').value=m[6];$('seats').value=m[7];$('fuel').value=m[8];
+}
+function apply(p){
+  $('make').value=p.make;fillModels(p.model);autofill();
+  for(const k of ['age','km','fuel','trans','seller','seats','engine','power','mileage'])if(p[k]!==undefined)$(k).value=p[k];
+  predict();
+}
+function predict(){
+  const v=id=>parseFloat($(id).value)||0;
+  const mk=$('make').value,mo=$('model').value,fuel=$('fuel').value,seller=$('seller').value,seats=$('seats').value;
+  const known=mo in D.models;
+  const raw={km_driven:v('km'),mileage:v('mileage'),engine:v('engine'),max_power:v('power'),age:v('age'),
+    make:D.makes[mk]??D.global,model:known?D.models[mo][1]:D.global,
+    Individual:+(seller==='Individual'),'Trustmark Dealer':+(seller==='Trustmark'),
+    Diesel:+(fuel==='Diesel'),Electric:+(fuel==='Electric'),LPG:+(fuel==='LPG'),Petrol:+(fuel==='Petrol'),
+    Manual:+($('trans').value==='Manual'),'5':+(seats==='5'),'>5':+(seats==='>5')};
+  const R0=D.range[0],M0=D.min[0];
+  let ys=D.intercept;const groups={};
+  const xs=D.features.map((f,i)=>{const s=(raw[f]-D.min[i+1])/D.range[i+1];ys+=D.coef[i]*s;
+    const c=D.coef[i]*(s-D.means[i])*R0;groups[grp[f]]=(groups[grp[f]]||0)+c;return s;});
+  const price=ys*R0+M0;cur={raw,xs};
+  const mae=D.metrics.mae;
+  $('price').innerHTML=price>0?`₹${price.toFixed(2)}<small> lakh</small>`:'—';
+  $('band').textContent=price>0?`Likely between ${lakh(Math.max(.3,price-mae))} and ${lakh(price+mae)} (± typical error)`:'';
+  const fl=[];
+  if(price<=0)fl.push('The inputs are outside what the model learned from, so it gives a negative price. Try more typical values.');
+  if(!known)fl.push('This model was not in the training data, so the overall average price (₹6.57 lakh) is used for it. Treat the estimate as rough.');
+  else if(D.models[mo][2]<3)fl.push(`Only ${D.models[mo][2]} car(s) of this model were in the training data, so its average price is shaky.`);
+  if(raw.age>17||raw.km_driven>192000||raw.engine<796||raw.engine>2993||raw.max_power>258)fl.push('Some inputs are unusual compared with most cars in the data (age up to 17 years, up to 1.9 lakh km, 796–2,993 cc, up to 258 bhp).');
+  if(price>20.9)fl.push('Prices in the data stop at ₹20.9 lakh, so estimates above that are extrapolation.');
+  $('flags').innerHTML=fl.map(t=>`<div class="flag">${esc(t)}</div>`).join('');
+  const rows=Object.entries(groups).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+  const mx=Math.max(...rows.map(r=>Math.abs(r[1])),0.5);
+  $('bars').innerHTML=rows.map(([k,c])=>{const w=Math.abs(c)/mx*50;
+    return `<div class="bar"><span>${esc(k)}</span><span class="track"><span class="fill ${c>=0?'up':'down'}" style="left:${c>=0?50:50-w}%;width:${w}%"></span></span><span class="num">${c>=0?'+':'−'}${Math.abs(c).toFixed(2)}</span></div>`}).join('');
+  const kmS=xs[0];
+  $('scaleEx').textContent=`Kilometres: (${raw.km_driven.toLocaleString('en-IN')} − ${D.min[1]}) ÷ ${D.range[1].toLocaleString('en-IN')} = ${kmS.toFixed(4)}. Age: (${raw.age} − ${D.min[5]}) ÷ ${D.range[5]} = ${xs[4].toFixed(3)}.`;
+}
+function weights(){
+  const w=D.features.map((f,i)=>[nm[f],D.coef[i]]).sort((a,b)=>b[1]-a[1]);
+  $('wt').innerHTML='<tr><th>Feature</th><th style="text-align:right">Weight</th></tr>'+w.map(([f,c])=>`<tr><td>${esc(f)}</td><td class="r">${c.toFixed(3)}</td></tr>`).join('');
+}
+function scatter(){
+  const svg=$('sc'),W=svg.clientWidth,H=svg.clientHeight,p={l:48,r:12,t:10,b:40},mx=21;
+  const X=v=>p.l+v/mx*(W-p.l-p.r),Y=v=>H-p.b-v/mx*(H-p.t-p.b);
+  let s='';
+  for(const t of [0,5,10,15,20])s+=`<line x1="${p.l}" x2="${W-p.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${p.l-8}" y="${Y(t)+4}" text-anchor="end" font-size="13" fill="var(--mute)">${t}</text><text x="${X(t)}" y="${H-p.b+18}" text-anchor="middle" font-size="13" fill="var(--mute)">${t}</text>`;
+  s+=D.scatter.map(([a,b])=>`<circle cx="${X(Math.max(0,Math.min(mx,b))).toFixed(1)}" cy="${Y(a).toFixed(1)}" r="3" fill="#1f8fd6" opacity=".35"/>`).join('');
+  s+=`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(mx)}" y2="${Y(mx)}" stroke="#ff5c8a" stroke-width="2"/>`;
+  s+=`<text x="${(p.l+W-p.r)/2}" y="${H-4}" text-anchor="middle" font-size="13" fill="var(--mute)">Predicted price (₹ lakh)</text><text transform="translate(14 ${(H-p.b)/2}) rotate(-90)" text-anchor="middle" font-size="13" fill="var(--mute)">Actual price (₹ lakh)</text>`;
+  svg.innerHTML=s;
+}
+fetch('model.json').then(r=>r.json()).then(d=>{
+  D=d;
+  $('make').innerHTML=Object.keys(D.makes).sort().map(k=>`<option>${esc(k)}</option>`).join('');
+  $('presets').innerHTML=presets.map((p,i)=>`<button type="button" data-i="${i}">${esc(p.t)}</button>`).join('');
+  $('presets').addEventListener('click',e=>{const b=e.target.closest('button');if(b)apply(presets[b.dataset.i])});
+  $('make').addEventListener('change',()=>{fillModels();autofill();predict()});
+  $('model').addEventListener('change',()=>{autofill();predict()});
+  $('f').addEventListener('input',e=>{if(e.target.id!=='make'&&e.target.id!=='model')predict()});
+  $('f').addEventListener('submit',e=>e.preventDefault());
+  weights();apply(presets[0]);
+  const ro=new ResizeObserver(scatter);ro.observe($('sc'));
+}).catch(()=>{$('band').textContent='The model file could not be loaded. Please reload the page.'});
+}
+</script>
+</body>
+</html>
